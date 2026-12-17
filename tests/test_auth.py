@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 
 from sentinelai.persistence import db
-from sentinelai.persistence.models import User
+from sentinelai.persistence.models import LoginAttempt, User
 from sentinelai.web import create_app
 
 
@@ -114,7 +114,7 @@ def test_analyst_cannot_train_statistical_model(app):
     assert client.post("/api/v1/detection/statistical/train", json={}).status_code == 403
 
 
-def test_repeated_failures_lock_account(app):
+def test_repeated_failures_from_one_ip_are_throttled_without_locking_account(app):
     with app.app_context():
         user = add_user()
         user_id = user.id
@@ -123,9 +123,40 @@ def test_repeated_failures_lock_account(app):
         assert login(client, password="wrong-password").status_code == 401
     with app.app_context():
         user = db.session.get(User, user_id)
-        assert user.locked_until is not None
+        assert user.locked_until is None
         assert user.failed_login_count == 5
-    assert login(client).status_code == 401
+    assert login(client).status_code == 302
+
+
+def test_failures_from_multiple_ips_lock_account(app):
+    with app.app_context():
+        user = add_user()
+        user_id = user.id
+    for address in ("198.51.100.10", "198.51.100.11"):
+        for _ in range(3):
+            response = app.test_client().post(
+                "/login",
+                data={"username": "alice", "password": "wrong-password"},
+                environ_base={"REMOTE_ADDR": address},
+            )
+            assert response.status_code == 401
+    with app.app_context():
+        assert db.session.get(User, user_id).locked_until is not None
+
+
+def test_forwarded_ip_headers_cannot_bypass_ip_throttle(app):
+    with app.app_context():
+        add_user()
+    client = app.test_client()
+    for index in range(10):
+        response = client.post(
+            "/login",
+            data={"username": "alice", "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"203.0.113.{index + 1}"},
+        )
+        assert response.status_code == 401
+    with app.app_context():
+        assert LoginAttempt.query.count() == 10
 
 
 def test_inactive_user_is_rejected(app):

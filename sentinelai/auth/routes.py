@@ -11,6 +11,8 @@ from wtforms.validators import DataRequired
 
 from sentinelai.persistence import db
 from sentinelai.persistence.models import User
+from sentinelai.security.rate_limit import distinct_account_ips, is_ip_throttled, login_keys, record_attempt
+from sentinelai.security.audit import audit_event
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -38,6 +40,11 @@ def login():
         return redirect(url_for("web_alerts.alert_list"))
     form = LoginForm()
     if form.validate_on_submit():
+        username_digest, ip_digest = login_keys(form.username.data)
+        if is_ip_throttled(ip_digest):
+            audit_event("auth.login", "throttled")
+            flash("Invalid username or password.", "error")
+            return render_template("auth/login.html", form=form), 401
         user = User.query.filter_by(username=form.username.data.strip()).first()
         now = datetime.now(timezone.utc)
         locked_until = user.locked_until if user else None
@@ -52,17 +59,24 @@ def login():
             if user and user.is_active and not locked:
                 user.failed_login_count += 1
                 threshold = current_app.config["AUTH_LOGIN_FAILURE_LIMIT"]
-                if user.failed_login_count >= threshold:
+                record_attempt(username_digest, ip_digest, False)
+                if user.failed_login_count >= threshold and distinct_account_ips(username_digest) >= 2:
                     user.locked_until = now + timedelta(seconds=current_app.config["AUTH_LOCKOUT_SECONDS"])
                 db.session.commit()
+            elif not user:
+                record_attempt(username_digest, ip_digest, False)
+                db.session.commit()
             flash("Invalid username or password.", "error")
+            audit_event("auth.login", "failure", user_id=user.id if user else None)
             return render_template("auth/login.html", form=form), 401
         user.failed_login_count = 0
         user.locked_until = None
         user.last_login_at = now
+        record_attempt(username_digest, ip_digest, True)
         db.session.commit()
         session.permanent = True
         login_user(user, remember=False, fresh=True)
+        audit_event("auth.login", "success", user_id=user.id, role=user.role)
         return redirect(_safe_next_url(request.args.get("next")))
     return render_template("auth/login.html", form=form)
 
@@ -71,6 +85,7 @@ def login():
 def logout():
     """Clear the current session."""
     logout_user()
+    audit_event("auth.logout", "success")
     return redirect(url_for("auth.login"))
 
 

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from sentinelai.detection.config import DetectionConfig
 from sentinelai.detection.rules import DEFAULT_RULES, DetectionFinding, DetectionRule
@@ -58,20 +58,26 @@ class DetectionEngine:
                 if existing is not None:
                     summary.duplicates += 1
                     continue
-                db.session.add(Alert(
-                    title=finding.title,
-                    description=finding.description,
-                    severity=finding.severity,
-                    source_ip=finding.source_ip,
-                    username=finding.username,
-                    status="new",
-                    detection_type=finding.category,
-                    rule_id=finding.rule_id,
-                    risk_score=finding.risk_score,
-                    detected_at=finding.detected_at,
-                    related_event_ids=finding.event_ids,
-                    dedup_key=finding.dedup_key,
-                ))
+                try:
+                    with db.session.begin_nested():
+                        db.session.add(Alert(
+                            title=finding.title,
+                            description=finding.description,
+                            severity=finding.severity,
+                            source_ip=finding.source_ip,
+                            username=finding.username,
+                            status="new",
+                            detection_type=finding.category,
+                            rule_id=finding.rule_id,
+                            risk_score=finding.risk_score,
+                            detected_at=finding.detected_at,
+                            related_event_ids=finding.event_ids,
+                            dedup_key=finding.dedup_key,
+                        ))
+                        db.session.flush()
+                except IntegrityError:
+                    summary.duplicates += 1
+                    continue
                 summary.alerts_created += 1
             db.session.commit()
         except SQLAlchemyError as exc:

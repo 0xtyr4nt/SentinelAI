@@ -7,7 +7,11 @@ from sentinelai.detection.engine import DetectionEngine
 from sentinelai.detection.statistical import StatisticalDetector, StatisticalModelError
 from sentinelai.persistence import db
 from sentinelai.persistence.models import Alert, SecurityEvent
+from sentinelai.security.artifacts import ArtifactSigner
 from sentinelai.web import create_app
+
+
+TEST_SIGNER = ArtifactSigner("test-model-signing-key-012345678901234567890123")
 
 
 def make_event(event_id: int, event_type: str = "authentication_success") -> SecurityEvent:
@@ -23,7 +27,7 @@ def make_event(event_id: int, event_type: str = "authentication_success") -> Sec
 
 
 def test_statistical_training_requires_minimum_valid_baseline(tmp_path):
-    detector = StatisticalDetector(tmp_path / "statistical_detector.joblib")
+    detector = StatisticalDetector(tmp_path / "statistical_detector.joblib", signer=TEST_SIGNER)
     config = DetectionConfig(statistical_minimum_baseline_events=3)
     result = detector.train([make_event(1), make_event(2)], config)
     assert result.status == "insufficient_data"
@@ -31,7 +35,7 @@ def test_statistical_training_requires_minimum_valid_baseline(tmp_path):
 
 
 def test_statistical_detection_skips_malformed_events_safely(tmp_path):
-    detector = StatisticalDetector(tmp_path / "statistical_detector.joblib")
+    detector = StatisticalDetector(tmp_path / "statistical_detector.joblib", signer=TEST_SIGNER)
     config = DetectionConfig(statistical_minimum_baseline_events=3)
     malformed = make_event(3)
     malformed.event_type = ""
@@ -51,7 +55,7 @@ def test_statistical_alerts_are_explainable_and_deduplicated(tmp_path):
             statistical_contamination=0.2,
             statistical_anomaly_threshold=1.0,
         )
-        detector = StatisticalDetector(tmp_path / "statistical_detector.joblib")
+        detector = StatisticalDetector(tmp_path / "statistical_detector.joblib", signer=TEST_SIGNER)
         assert detector.train(events, config).status == "trained"
         first = DetectionEngine(config=config, rules=(), statistical_detector=detector).run()
         second = DetectionEngine(config=config, rules=(), statistical_detector=detector).run()
@@ -64,7 +68,7 @@ def test_statistical_alerts_are_explainable_and_deduplicated(tmp_path):
 
 
 def test_model_checksum_detects_unauthorized_replacement(tmp_path):
-    detector = StatisticalDetector(tmp_path / "statistical_detector.joblib")
+    detector = StatisticalDetector(tmp_path / "statistical_detector.joblib", signer=TEST_SIGNER)
     config = DetectionConfig(statistical_minimum_baseline_events=3)
     events = [make_event(index) for index in range(1, 4)]
     assert detector.train(events, config).status == "trained"

@@ -3,9 +3,11 @@
 from pathlib import Path
 from typing import Any
 
-import joblib
-
 from sentinelai.ml.features import FeatureExtractor
+from sentinelai.security.artifacts import ArtifactSecurityError, ArtifactSigner, load_signed_joblib, verify_signed_artifact
+
+
+MODEL_FILENAME = "threat_classifier.joblib"
 
 
 class ModelNotFoundError(FileNotFoundError):
@@ -19,16 +21,24 @@ class InvalidEventError(ValueError):
 class PredictionService:
     """Load a saved pipeline and classify normalized events."""
 
-    def __init__(self, model_path: str | Path) -> None:
+    def __init__(self, model_path: str | Path, signer: ArtifactSigner | None = None) -> None:
         self.model_path = Path(model_path)
+        self.signer = signer
         self.extractor = FeatureExtractor()
 
     def load(self) -> dict[str, Any]:
         if not self.model_path.is_file():
             raise ModelNotFoundError(f"Model artifact not found: {self.model_path.name}")
+        if self.signer is None:
+            raise ArtifactSecurityError("model signing is not configured")
         try:
-            return joblib.load(self.model_path)
-        except Exception as exc:
+            return load_signed_joblib(
+                self.model_path,
+                self.signer,
+                self.model_path.parent,
+                expected_filename=MODEL_FILENAME,
+            )
+        except ArtifactSecurityError as exc:
             raise ValueError("Model artifact could not be loaded") from exc
 
     def predict(self, event: Any) -> dict[str, Any]:
@@ -48,7 +58,18 @@ class PredictionService:
         return result
 
     def status(self) -> dict[str, Any]:
-        return {"available": self.model_path.is_file(), "model_file": self.model_path.name}
+        available = False
+        if self.signer is not None:
+            try:
+                available = verify_signed_artifact(
+                    self.model_path,
+                    self.signer,
+                    self.model_path.parent,
+                    expected_filename=MODEL_FILENAME,
+                )
+            except (ArtifactSecurityError, OSError, UnicodeError):
+                available = False
+        return {"available": available, "model_file": self.model_path.name}
 
 
 def _get(event: Any, name: str) -> Any:

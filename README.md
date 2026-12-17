@@ -67,7 +67,8 @@ web / api  ->  services  ->  domain
 | `sentinelai.api` | Health, ingestion, detection, ML, and paginated alert JSON endpoints. |
 | `sentinelai.web` | Application factory and read-only analyst alert pages. |
 | `sentinelai.auth` | Password login, secure sessions, CSRF-protected forms, and role checks. |
-| `sentinelai.integrations` | Provider-neutral export interface and optional Elasticsearch adapter. |
+| `sentinelai.security` | Artifact authentication, login throttling, audit logging, and backup controls. |
+| `sentinelai.integrations` | Provider-neutral export interface with optional Elasticsearch and Splunk HEC adapters. |
 
 `create_app()` lives in `sentinelai.web`, initializes the SQLAlchemy extension, and calls `register_api()` in `sentinelai.api`. Routes are not declared inside the factory. See [docs/architecture.md](docs/architecture.md).
 
@@ -220,8 +221,30 @@ POST /api/v1/integrations/export
 ```
 
 The adapter uses Python's standard-library HTTP client, bounded timeouts and
-batches, and TLS validation by default. Splunk remains behind the
-provider-neutral interface for a future stage.
+batches, and TLS validation by default. Stage 11 adds the optional Splunk HTTP
+Event Collector adapter through the same interface; no new dependency is
+required.
+
+## Splunk HEC integration
+
+Stage 11 adds an optional Splunk HEC export adapter. It is disabled by default
+and makes no network connection unless the provider is explicitly selected:
+
+```powershell
+$env:SENTINELAI_INTEGRATION_PROVIDER = "splunk"
+$env:SENTINELAI_SPLUNK_HEC_URL = "https://splunk.example:8088/services/collector/event"
+$env:SENTINELAI_SPLUNK_HEC_TOKEN = "set-a-private-value"
+$env:SENTINELAI_SPLUNK_INDEX = "sentinelai-alerts"
+$env:SENTINELAI_SPLUNK_SOURCE = "sentinelai"
+$env:SENTINELAI_SPLUNK_SOURCETYPE = "security_event"
+```
+
+Only administrators can view status or initiate exports. The endpoint and HEC
+token are process configuration, never request input. URLs must be explicit
+HTTP(S) URLs without embedded credentials, query strings, or fragments. Export
+payloads use bounded newline-delimited HEC events built from the existing
+sanitized serializers; raw logs, credentials, tokens, passwords, and session
+data are excluded. External failures never modify local events or alerts.
 
 ## Analyst alert console
 
@@ -300,12 +323,14 @@ POST /api/v1/ml/predict
 POST /api/v1/ml/train
 ```
 
-Training requires the `X-SentinelAI-ML-Token` header matching the local
-`SENTINELAI_ML_ADMIN_TOKEN` environment value or `ML_ADMIN_TOKEN` test
-configuration. Prediction returns uncalibrated classifier confidence with an
-explicit note that it is not a guaranteed probability. ML predictions do not
-automatically create alerts or trigger response actions; rule-based detection
-remains independent.
+Training requires an authenticated administrator session and the
+`X-SentinelAI-ML-Token` header matching the local `SENTINELAI_ML_ADMIN_TOKEN`
+environment value or `ML_ADMIN_TOKEN` test configuration. Model artifacts are
+HMAC-authenticated with a signing key separate from `SENTINELAI_SECRET_KEY`
+before Joblib loading; unsigned or tampered artifacts are rejected. Prediction
+returns uncalibrated classifier confidence with an explicit note that it is not
+a guaranteed probability. ML predictions do not automatically create alerts or
+trigger response actions; rule-based detection remains independent.
 
 ## Prerequisites
 
@@ -447,6 +472,8 @@ Without activation:
 | 08 | Authentication, secure sessions, roles, and route authorization | Complete |
 | 09 | Statistical detection with scikit-learn | Complete |
 | 10 | Optional Elasticsearch adapter with provider-neutral interface | Complete |
+| 11 | Optional Splunk HEC adapter using provider-neutral interface | Complete |
+| 12 | Security hardening, artifact authentication, reliability, and deployment controls | Complete |
 
 Each stage should land with tests and with the README updated so it matches what actually runs.
 
@@ -458,7 +485,13 @@ The following are intentionally absent:
 - Automated database migrations and application queries
 - Full dashboard pages, charts, and workflows
 - Advanced log formats and system-wide collectors
-- Splunk, Logstash, and Kibana clients
+- Logstash and Kibana clients
+
+Stage 12 security controls and rollback procedures are documented in
+[docs/deployment.md](docs/deployment.md). Runtime installation can use the
+hash-pinned `requirements.lock`; run `scripts/security_audit.ps1` with the
+development `pip-audit` tool installed to verify dependency hashes and known
+vulnerabilities.
 
 ## License
 

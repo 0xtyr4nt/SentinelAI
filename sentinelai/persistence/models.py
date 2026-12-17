@@ -80,6 +80,17 @@ class User(db.Model):
         return check_password_hash(self.password_hash, password)
 
 
+class LoginAttempt(db.Model):
+    """Privacy-preserving record used for bounded login throttling."""
+
+    __tablename__ = "login_attempts"
+    id = db.Column(db.Integer, primary_key=True)
+    username_digest = db.Column(db.String(64), nullable=False, index=True)
+    ip_digest = db.Column(db.String(64), nullable=False, index=True)
+    succeeded = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    attempted_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utc_now, index=True)
+
+
 class Alert(db.Model):
     """A detection result presented for analyst triage."""
 
@@ -142,4 +153,4 @@ class Incident(db.Model):
     resolved_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
 
-__all__ = ["Alert", "Incident", "SecurityEvent", "User"]
+__all__ = ["Alert", "Incident", "LoginAttempt", "SecurityEvent", "User"]

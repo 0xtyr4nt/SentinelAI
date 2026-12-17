@@ -13,6 +13,8 @@ from sentinelai.auth.routes import auth_bp
 from sentinelai.persistence import db
 from sentinelai.persistence import models  # noqa: F401  # register tables
 from sentinelai.persistence.models import User
+from sentinelai.security.config import validate_production_secrets
+from sentinelai.security.backup import backup_sqlite_database
 from sentinelai.web.config import Config
 from sentinelai.web.alerts import web_alerts_bp
 
@@ -46,6 +48,25 @@ def create_app(testing: bool = False, config_overrides: dict | None = None) -> F
     app.config.setdefault("ML_MODEL_PATH", str(Path(app.instance_path) / "models" / "threat_classifier.joblib"))
     app.config.setdefault("STATISTICAL_MODEL_PATH", str(Path(app.instance_path) / "models" / "statistical_detector.joblib"))
     app.config.setdefault("ML_ADMIN_TOKEN", os.environ.get("SENTINELAI_ML_ADMIN_TOKEN"))
+    if not config_overrides or "AUTH_RATE_LIMIT_PEPPER" not in config_overrides:
+        app.config["AUTH_RATE_LIMIT_PEPPER"] = app.config.get("SECRET_KEY")
+    if not config_overrides or "MODEL_SIGNING_KEY" not in config_overrides:
+        app.config["MODEL_SIGNING_KEY"] = os.environ.get("SENTINELAI_MODEL_SIGNING_KEY") or (
+            "testing-only-model-signing-key-change-this-value" if testing else None
+        )
+    if not config_overrides or "MODEL_SIGNING_KEY_ID" not in config_overrides:
+        app.config["MODEL_SIGNING_KEY_ID"] = os.environ.get("SENTINELAI_MODEL_SIGNING_KEY_ID", "current")
+    if not config_overrides or "MODEL_VERIFY_KEYS" not in config_overrides:
+        verification_keys: dict[str, str] = {}
+        raw_keys = os.environ.get("SENTINELAI_MODEL_VERIFY_KEYS", "")
+        for item in raw_keys.split(","):
+            if not item.strip():
+                continue
+            key_id, separator, key = item.partition("=")
+            if not separator or not key_id.strip() or not key:
+                raise RuntimeError("SENTINELAI_MODEL_VERIFY_KEYS must use id=key entries")
+            verification_keys[key_id.strip()] = key
+        app.config["MODEL_VERIFY_KEYS"] = verification_keys
     if not config_overrides or "INTEGRATION_PROVIDER" not in config_overrides:
         app.config["INTEGRATION_PROVIDER"] = os.environ.get("SENTINELAI_INTEGRATION_PROVIDER", "disabled")
     if not config_overrides or "ELASTICSEARCH_URL" not in config_overrides:
@@ -54,6 +75,18 @@ def create_app(testing: bool = False, config_overrides: dict | None = None) -> F
         app.config["ELASTICSEARCH_INDEX"] = os.environ.get("SENTINELAI_ELASTICSEARCH_INDEX")
     if not config_overrides or "ELASTICSEARCH_API_KEY" not in config_overrides:
         app.config["ELASTICSEARCH_API_KEY"] = os.environ.get("SENTINELAI_ELASTICSEARCH_API_KEY")
+    if not config_overrides or "SPLUNK_HEC_URL" not in config_overrides:
+        app.config["SPLUNK_HEC_URL"] = os.environ.get("SENTINELAI_SPLUNK_HEC_URL")
+    if not config_overrides or "SPLUNK_HEC_TOKEN" not in config_overrides:
+        app.config["SPLUNK_HEC_TOKEN"] = os.environ.get("SENTINELAI_SPLUNK_HEC_TOKEN")
+    if not config_overrides or "SPLUNK_INDEX" not in config_overrides:
+        app.config["SPLUNK_INDEX"] = os.environ.get("SENTINELAI_SPLUNK_INDEX")
+    if not config_overrides or "SPLUNK_SOURCE" not in config_overrides:
+        app.config["SPLUNK_SOURCE"] = os.environ.get("SENTINELAI_SPLUNK_SOURCE")
+    if not config_overrides or "SPLUNK_SOURCETYPE" not in config_overrides:
+        app.config["SPLUNK_SOURCETYPE"] = os.environ.get("SENTINELAI_SPLUNK_SOURCETYPE")
+    if not testing:
+        validate_production_secrets(app.config.get("SECRET_KEY"), app.config.get("MODEL_SIGNING_KEY"))
     db.init_app(app)
     init_auth(app)
 
@@ -75,6 +108,15 @@ def create_app(testing: bool = False, config_overrides: dict | None = None) -> F
                 db.session.execute(text(f"ALTER TABLE alerts ADD COLUMN {name} {definition}"))
         db.session.commit()
         print("Initialized SentinelAI database tables.")
+
+    @app.cli.command("backup-db")
+    @click.option("--output", type=click.Path(dir_okay=False, path_type=Path), required=True)
+    def backup_db_command(output: Path) -> None:
+        """Create an operator-requested consistent backup of a local SQLite database."""
+        if not str(db.engine.url).startswith("sqlite") or not db.engine.url.database:
+            raise click.ClickException("backup-db currently supports SQLite only")
+        backup_sqlite_database(db.engine.url.database, output)
+        click.echo(f"Created SQLite database backup: {output.name}")
 
     @app.cli.command("create-admin")
     @click.option("--username", prompt=True, help="Administrator username")

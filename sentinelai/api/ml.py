@@ -6,13 +6,23 @@ from flask import Blueprint, current_app, jsonify, request
 
 from sentinelai.ml.prediction import InvalidEventError, ModelNotFoundError, PredictionService
 from sentinelai.ml.training import ModelTrainer
-from sentinelai.auth.decorators import required_login
+from sentinelai.auth.decorators import admin_required, required_login
+from sentinelai.security.artifacts import ArtifactSigner
+from sentinelai.security.audit import audit_event
 
 ml_bp = Blueprint("ml", __name__, url_prefix="/api/v1/ml")
 
 
 def _service() -> PredictionService:
-    return PredictionService(current_app.config["ML_MODEL_PATH"])
+    return PredictionService(current_app.config["ML_MODEL_PATH"], _signer())
+
+
+def _signer() -> ArtifactSigner:
+    return ArtifactSigner(
+        current_app.config.get("MODEL_SIGNING_KEY"),
+        current_app.config.get("MODEL_SIGNING_KEY_ID", "current"),
+        current_app.config.get("MODEL_VERIFY_KEYS", {}),
+    )
 
 
 @ml_bp.get("/status")
@@ -38,6 +48,7 @@ def ml_predict():
 
 
 @ml_bp.post("/train")
+@admin_required
 def ml_train():
     """Train only through an explicit development/admin token."""
     expected = current_app.config.get("ML_ADMIN_TOKEN")
@@ -47,7 +58,8 @@ def ml_train():
     if request.data and (not request.is_json or not isinstance(request.get_json(silent=True), dict)):
         return jsonify({"error": "Request body must be a JSON object"}), 400
     try:
-        result = ModelTrainer(current_app.config["ML_MODEL_PATH"]).train()
+        result = ModelTrainer(current_app.config["ML_MODEL_PATH"], _signer()).train()
+        audit_event("ml.training", "success")
         return jsonify({
             "status": "completed",
             "model_file": result.model_path.split("\\")[-1].split("/")[-1],

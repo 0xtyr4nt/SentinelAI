@@ -16,9 +16,18 @@ REQUIRED_FILES = (
     ".gitignore",
     ".env.example",
     "requirements.txt",
+    "requirements.lock",
     "pytest.ini",
     "docs/architecture.md",
+    "docs/deployment.md",
+    "docs/deployment.md",
     "sentinelai/__init__.py",
+    "sentinelai/security/__init__.py",
+    "sentinelai/security/artifacts.py",
+    "sentinelai/security/audit.py",
+    "sentinelai/security/backup.py",
+    "sentinelai/security/config.py",
+    "sentinelai/security/rate_limit.py",
     "sentinelai/api/__init__.py",
     "sentinelai/api/health.py",
     "sentinelai/api/detection.py",
@@ -47,6 +56,7 @@ REQUIRED_FILES = (
     "sentinelai/integrations/base.py",
     "sentinelai/integrations/models.py",
     "sentinelai/integrations/elasticsearch.py",
+    "sentinelai/integrations/splunk.py",
     "sentinelai/integrations/export_service.py",
     "sentinelai/api/integrations.py",
     "sentinelai/persistence/__init__.py",
@@ -68,6 +78,13 @@ REQUIRED_FILES = (
     "tests/test_detection.py",
     "tests/test_statistical_detection.py",
     "tests/test_integrations.py",
+    "tests/test_artifact_security.py",
+    "tests/test_integration_response_limits.py",
+    "tests/test_security_config.py",
+    "tests/test_security_logging.py",
+    "tests/test_migrations_and_backup.py",
+    "tests/test_detection_concurrency.py",
+    "tests/test_splunk_integration.py",
     "tests/test_ml.py",
     "tests/test_web_alerts.py",
     "tests/test_project_layout.py",
@@ -116,7 +133,7 @@ def test_env_example_has_no_live_secret_prefix() -> None:
     """Placeholders only: reject values that look like committed live credentials."""
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert "replace-with-a-long-random-string" in text
-    assert "replace-me" in text
+    assert "SENTINELAI_SPLUNK_HEC_TOKEN=replace-with-a-long-random-string" in text
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
@@ -124,3 +141,9 @@ def test_env_example_has_no_live_secret_prefix() -> None:
         value = stripped.split("=", 1)[1]
         assert not value.lower().startswith("sk-")
         assert "changeme-" not in value.lower()
+
+
+def test_lockfile_is_exact_and_hash_pinned() -> None:
+    text = (ROOT / "requirements.lock").read_text(encoding="utf-8")
+    assert "==" in text
+    assert "--hash=sha256:" in text

@@ -9,8 +9,12 @@ from sentinelai.ml.dataset import FEATURE_COLUMNS, load_training_dataset, valida
 from sentinelai.ml.features import FeatureExtractor
 from sentinelai.ml.prediction import ModelNotFoundError, PredictionService
 from sentinelai.ml.training import ModelTrainer, split_dataset
+from sentinelai.security.artifacts import ArtifactSigner
 from sentinelai.web import create_app
 from tests.conftest import login_client
+
+
+TEST_SIGNER = ArtifactSigner("test-model-signing-key-012345678901234567890123")
 
 
 def test_training_dataset_is_labeled_and_duplicate_free():
@@ -48,11 +52,11 @@ def test_feature_extraction_does_not_use_raw_ip_and_handles_missing_values():
 
 def test_training_saves_and_reloads_model(tmp_path):
     path = tmp_path / "threat_classifier.joblib"
-    result = ModelTrainer(path).train()
+    result = ModelTrainer(path, TEST_SIGNER).train()
     assert path.is_file()
     assert result.train_size > result.test_size
     assert 0 <= result.metrics["accuracy"] <= 1
-    prediction = PredictionService(path).predict({
+    prediction = PredictionService(path, TEST_SIGNER).predict({
         "event_type": "authentication_failure",
         "description": "Failed password repeated login attempt",
         "severity": "medium",
@@ -72,8 +76,9 @@ def test_missing_model_is_understandable(tmp_path):
 
 def test_ml_api_requires_auth_for_training_and_supports_prediction(tmp_path):
     app = create_app(testing=True, config_overrides={
-        "ML_MODEL_PATH": str(tmp_path / "model.joblib"),
+        "ML_MODEL_PATH": str(tmp_path / "threat_classifier.joblib"),
         "ML_ADMIN_TOKEN": "test-token",
+        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
     })
     client = login_client(app)
     assert client.post("/api/v1/ml/train", json={}).status_code == 403
@@ -95,6 +100,26 @@ def test_ml_api_requires_auth_for_training_and_supports_prediction(tmp_path):
     assert "not a guaranteed probability" in predict.get_json()["confidence_note"]
 
 
+def test_ml_training_requires_admin_session_even_with_token(tmp_path):
+    app = create_app(testing=True, config_overrides={
+        "ML_MODEL_PATH": str(tmp_path / "threat_classifier.joblib"),
+        "ML_ADMIN_TOKEN": "test-token",
+        "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+    })
+    with app.app_context():
+        from sentinelai.persistence import db
+        from sentinelai.persistence.models import User
+        db.create_all()
+        user = User(username="analyst", role="analyst")
+        user.set_password("test-password-123")
+        db.session.add(user)
+        db.session.commit()
+    client = app.test_client()
+    response = client.post("/login", data={"username": "analyst", "password": "test-password-123"})
+    assert response.status_code == 302
+    assert client.post("/api/v1/ml/train", json={}, headers={"X-SentinelAI-ML-Token": "test-token"}).status_code == 403
+
+
 def test_ml_prediction_validates_input_and_missing_model_api(tmp_path):
     app = create_app(testing=True, config_overrides={"ML_MODEL_PATH": str(tmp_path / "missing.joblib")})
     client = login_client(app)
@@ -104,5 +129,5 @@ def test_ml_prediction_validates_input_and_missing_model_api(tmp_path):
 
 def test_ml_admin_token_is_read_from_process_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("SENTINELAI_ML_ADMIN_TOKEN", "environment-token")
-    app = create_app(testing=True, config_overrides={"ML_MODEL_PATH": str(tmp_path / "model.joblib")})
+    app = create_app(testing=True, config_overrides={"ML_MODEL_PATH": str(tmp_path / "threat_classifier.joblib")})
     assert app.config["ML_ADMIN_TOKEN"] == "environment-token"

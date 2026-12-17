@@ -6,8 +6,10 @@ from sentinelai.auth.decorators import admin_required
 from sentinelai.integrations.elasticsearch import ElasticsearchAdapter
 from sentinelai.integrations.export_service import export_records, serialize_alert, serialize_event
 from sentinelai.integrations.models import IntegrationError
+from sentinelai.integrations.splunk import SplunkHECAdapter
 from sentinelai.persistence import db
 from sentinelai.persistence.models import Alert, SecurityEvent
+from sentinelai.security.audit import audit_event
 
 integrations_bp = Blueprint("integrations", __name__, url_prefix="/api/v1/integrations")
 
@@ -16,17 +18,31 @@ def _adapter():
     provider = current_app.config.get("INTEGRATION_PROVIDER", "disabled")
     if provider == "disabled":
         return None
-    if provider != "elasticsearch":
-        raise ValueError("unsupported integration provider")
-    if not current_app.config.get("ELASTICSEARCH_URL") or not current_app.config.get("ELASTICSEARCH_INDEX"):
-        raise ValueError("Elasticsearch integration is not fully configured")
-    return ElasticsearchAdapter(
-        current_app.config["ELASTICSEARCH_URL"],
-        current_app.config["ELASTICSEARCH_INDEX"],
-        api_key=current_app.config.get("ELASTICSEARCH_API_KEY"),
-        timeout=current_app.config["INTEGRATION_TIMEOUT"],
-        batch_size=current_app.config["INTEGRATION_BATCH_SIZE"],
-    )
+    if provider == "elasticsearch":
+        if not current_app.config.get("ELASTICSEARCH_URL") or not current_app.config.get("ELASTICSEARCH_INDEX"):
+            raise ValueError("Elasticsearch integration is not fully configured")
+        return ElasticsearchAdapter(
+            current_app.config["ELASTICSEARCH_URL"],
+            current_app.config["ELASTICSEARCH_INDEX"],
+            api_key=current_app.config.get("ELASTICSEARCH_API_KEY"),
+            timeout=current_app.config["INTEGRATION_TIMEOUT"],
+            batch_size=current_app.config["INTEGRATION_BATCH_SIZE"],
+            max_response_bytes=current_app.config["INTEGRATION_MAX_RESPONSE_BYTES"],
+        )
+    if provider == "splunk":
+        if not current_app.config.get("SPLUNK_HEC_URL") or not current_app.config.get("SPLUNK_HEC_TOKEN"):
+            raise ValueError("Splunk HEC integration is not fully configured")
+        return SplunkHECAdapter(
+            current_app.config["SPLUNK_HEC_URL"],
+            current_app.config["SPLUNK_HEC_TOKEN"],
+            index=current_app.config.get("SPLUNK_INDEX"),
+            source=current_app.config.get("SPLUNK_SOURCE"),
+            sourcetype=current_app.config.get("SPLUNK_SOURCETYPE"),
+            timeout=current_app.config["INTEGRATION_TIMEOUT"],
+            batch_size=current_app.config["INTEGRATION_BATCH_SIZE"],
+            max_response_bytes=current_app.config["INTEGRATION_MAX_RESPONSE_BYTES"],
+        )
+    raise ValueError("unsupported integration provider")
 
 
 @integrations_bp.get("/status")
@@ -73,5 +89,7 @@ def export_integration_records():
     try:
         summary = export_records(adapter, serialized)
     except IntegrationError:
+        audit_event("integration.export", "failure", provider=getattr(adapter, "provider_name", "unknown"), resource=resource)
         return jsonify({"error": "external export failed; local records were unchanged"}), 502
+    audit_event("integration.export", "success", provider=summary.provider, resource=resource, exported=summary.exported)
     return jsonify({"status": "completed", "summary": summary.as_dict()}), 200

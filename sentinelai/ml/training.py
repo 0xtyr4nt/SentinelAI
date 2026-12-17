@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import joblib
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.impute import SimpleImputer
@@ -15,8 +14,10 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder
 
 from sentinelai.ml.dataset import FEATURE_COLUMNS, LABEL_COLUMN, LABELS, load_training_dataset
+from sentinelai.security.artifacts import ArtifactSigner, write_signed_joblib
 
 RANDOM_STATE = 42
+MODEL_FILENAME = "threat_classifier.joblib"
 
 
 @dataclass(frozen=True)
@@ -57,8 +58,9 @@ def build_pipeline() -> Pipeline:
 class ModelTrainer:
     """Train and persist the local classifier on the fixed labeled dataset."""
 
-    def __init__(self, model_path: str | Path) -> None:
+    def __init__(self, model_path: str | Path, signer: ArtifactSigner | None = None) -> None:
         self.model_path = Path(model_path)
+        self.signer = signer
 
     def train(self, dataset_path: str | Path | None = None) -> TrainingResult:
         frame = load_training_dataset(dataset_path)
@@ -75,6 +77,12 @@ class ModelTrainer:
             "random_state": RANDOM_STATE,
             "synthetic_data": True,
         }
-        self.model_path.parent.mkdir(parents=True, exist_ok=True)
-        joblib.dump({"pipeline": pipeline, "metrics": metrics, "labels": labels, "feature_columns": list(FEATURE_COLUMNS)}, self.model_path)
+        if self.signer is None:
+            raise ValueError("model signing is not configured")
+        write_signed_joblib(
+            {"pipeline": pipeline, "metrics": metrics, "labels": labels, "feature_columns": list(FEATURE_COLUMNS)},
+            self.model_path,
+            self.signer,
+            expected_filename=MODEL_FILENAME,
+        )
         return TrainingResult(str(self.model_path), metrics, len(train), len(test), labels)

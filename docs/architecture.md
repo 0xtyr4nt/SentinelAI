@@ -17,6 +17,7 @@ Imports flow toward `sentinelai.domain`.
 - `services` are the use cases. They call domain logic, detection, and repository interfaces.
 - `api` and `web` translate HTTP into service calls and service results into responses.
 - `auth` owns password login, Flask-Login session integration, CSRF-protected forms, and role checks.
+- `security` owns artifact authentication, login throttling, audit logging, and operator backups.
 - `integrations` wrap Elasticsearch and Splunk. The rest of the application depends on a small interface, not on a vendor SDK.
 
 A new feature should extend one package first. If a change needs three packages, the service is the place that connects them.
@@ -101,9 +102,9 @@ admin request -> integrations API -> export service -> provider adapter -> exter
 ```
 
 Stage 10 implements the provider-neutral `IntegrationAdapter` contract and an
-Elasticsearch Bulk API adapter. Splunk is intentionally not implemented in
-this stage, but can use the same contract later. The adapter uses the Python
-standard library, so no new runtime dependency is required.
+Elasticsearch Bulk API adapter. Stage 11 adds a Splunk HTTP Event Collector
+adapter through the same contract. Both adapters use the Python standard
+library, so no new runtime dependency is required.
 
 Integrations are disabled by default. The application never connects to an
 external provider during startup or normal ingestion/detection. Provider
@@ -116,7 +117,14 @@ Export serialization omits raw log content, credentials, passwords, tokens,
 and session data. URLs are validated as absolute HTTP(S) URLs without embedded
 credentials or query strings. Requests use bounded timeouts and batches.
 Elasticsearch API keys are sent only in an authorization header and are never
-included in payloads, responses, or error messages.
+included in payloads, responses, or error messages. Splunk HEC tokens are sent
+only in the `Authorization: Splunk ...` header and are likewise excluded from
+payloads, status responses, and safe error messages. Splunk configuration is
+selected only from process environment variables (`SENTINELAI_SPLUNK_HEC_URL`,
+`SENTINELAI_SPLUNK_HEC_TOKEN`, and optional event metadata); request bodies
+cannot select a provider or endpoint. The HEC adapter sends bounded
+newline-delimited JSON event batches to the configured collector endpoint and
+accepts only successful HEC responses.
 
 External failures are reported without committing, deleting, or modifying local
 `SecurityEvent` or `Alert` records. No automatic export, host blocking,
@@ -323,7 +331,10 @@ categorical, and numeric fields without feeding raw IP strings to the model.
 metrics with Joblib. `PredictionService` loads an existing artifact and never
 trains during normal prediction or application startup.
 
-`POST /api/v1/ml/train` requires an explicit local admin token.
+`POST /api/v1/ml/train` requires an authenticated administrator session and an
+explicit local admin token. Model artifacts are HMAC-authenticated with a
+separate signing key before Joblib loading; unsigned and tampered artifacts are
+rejected.
 `POST /api/v1/ml/predict` accepts one normalized event object, and
 `GET /api/v1/ml/status` reports artifact availability without exposing its full
 path. Prediction confidence comes from the uncalibrated classifier output and

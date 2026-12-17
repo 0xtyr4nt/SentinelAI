@@ -8,13 +8,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
-import joblib
 from sklearn.ensemble import IsolationForest
 from sklearn.feature_extraction import DictVectorizer
 
 from sentinelai.detection.config import DetectionConfig
 from sentinelai.detection.rules import DetectionFinding
 from sentinelai.persistence.models import SecurityEvent
+from sentinelai.security.artifacts import ArtifactSecurityError, ArtifactSigner, load_signed_joblib, signed_artifact_path, write_signed_joblib
 
 
 MODEL_VERSION = 1
@@ -46,9 +46,11 @@ class StatisticalModelError(Exception):
 class StatisticalDetector:
     """Train and load a bounded IsolationForest model for event anomalies."""
 
-    def __init__(self, model_path: str | Path, model_directory: str | Path | None = None) -> None:
+    def __init__(self, model_path: str | Path, model_directory: str | Path | None = None,
+                 signer: ArtifactSigner | None = None) -> None:
         self.model_path = Path(model_path)
         self.model_directory = Path(model_directory) if model_directory else self.model_path.parent
+        self.signer = signer
         self._validate_location()
 
     def _validate_location(self) -> None:
@@ -67,6 +69,10 @@ class StatisticalDetector:
     @property
     def checksum_path(self) -> Path:
         return self.model_path.with_suffix(".sha256")
+
+    @property
+    def signature_path(self) -> Path:
+        return signed_artifact_path(self.model_path)
 
     @staticmethod
     def _valid_events(events: Iterable[SecurityEvent]) -> list[SecurityEvent]:
@@ -107,11 +113,16 @@ class StatisticalDetector:
         return rows
 
     def _write_artifact(self, artifact: dict[str, object]) -> None:
-        self.model_directory.mkdir(parents=True, exist_ok=True)
-        temporary = self.model_path.with_suffix(".tmp")
-        joblib.dump(artifact, temporary)
-        digest = hashlib.sha256(temporary.read_bytes()).hexdigest()
-        temporary.replace(self.model_path)
+        if self.signer is None:
+            raise StatisticalModelError("model signing is not configured")
+        write_signed_joblib(
+            artifact,
+            self.model_path,
+            self.signer,
+            self.model_directory,
+            expected_filename=MODEL_FILENAME,
+        )
+        digest = hashlib.sha256(self.model_path.read_bytes()).hexdigest()
         self.checksum_path.write_text(digest, encoding="ascii")
 
     def train(self, events: Iterable[SecurityEvent], config: DetectionConfig) -> StatisticalResult:
@@ -142,13 +153,23 @@ class StatisticalDetector:
 
     def _load_artifact(self) -> dict[str, object]:
         self._validate_location()
-        if not self.model_path.is_file() or not self.checksum_path.is_file():
+        if self.signer is None:
+            raise StatisticalModelError("model signing is not configured")
+        if not self.model_path.is_file() or not self.checksum_path.is_file() or not self.signature_path.is_file():
             raise StatisticalModelError("statistical model artifact is unavailable")
         digest = hashlib.sha256(self.model_path.read_bytes()).hexdigest()
         expected = self.checksum_path.read_text(encoding="ascii").strip()
         if digest != expected:
             raise StatisticalModelError("statistical model checksum validation failed")
-        artifact = joblib.load(self.model_path)
+        try:
+            artifact = load_signed_joblib(
+                self.model_path,
+                self.signer,
+                self.model_directory,
+                expected_filename=MODEL_FILENAME,
+            )
+        except ArtifactSecurityError as exc:
+            raise StatisticalModelError(str(exc)) from exc
         if not isinstance(artifact, dict) or artifact.get("version") != MODEL_VERSION:
             raise StatisticalModelError("statistical model artifact is invalid")
         if not isinstance(artifact.get("model"), IsolationForest) or not isinstance(artifact.get("vectorizer"), DictVectorizer):

@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from sentinelai.integrations.models import ExportSummary, IntegrationError
+from sentinelai.integrations.http import read_bounded_response
 
 
 class ElasticsearchAdapter:
@@ -23,6 +24,7 @@ class ElasticsearchAdapter:
         api_key: str | None = None,
         timeout: float = 5.0,
         batch_size: int = 100,
+        max_response_bytes: int = 1024 * 1024,
         request_opener: Callable[..., object] = urlopen,
     ) -> None:
         self.base_url = self._validate_url(base_url)
@@ -31,9 +33,12 @@ class ElasticsearchAdapter:
             raise ValueError("integration timeout must be greater than zero")
         if batch_size < 1 or batch_size > 1000:
             raise ValueError("integration batch size must be between 1 and 1000")
+        if max_response_bytes < 1:
+            raise ValueError("provider response limit must be greater than zero")
         self.api_key = api_key
         self.timeout = timeout
         self.batch_size = batch_size
+        self.max_response_bytes = max_response_bytes
         self.request_opener = request_opener
 
     @staticmethod
@@ -66,7 +71,7 @@ class ElasticsearchAdapter:
         request = Request(f"{self.base_url}/_bulk", data=payload, headers=headers, method="POST")
         try:
             with self.request_opener(request, timeout=self.timeout) as response:
-                body = response.read().decode("utf-8")
+                body = read_bounded_response(response, self.max_response_bytes)
         except (HTTPError, URLError, TimeoutError, OSError) as exc:
             raise IntegrationError("Elasticsearch export request failed") from exc
         try:
