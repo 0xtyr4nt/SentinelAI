@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#08111f">
+    <title>{% block title %}SentinelAI{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/soc.css') }}">
+</head>
+<body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" href="{{ url_for('web_alerts.alert_list') }}" aria-label="SentinelAI alert queue">
+                SENTINEL<span>AI</span>
+            </a>
+            <div class="topbar-context">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span>LOCAL SOC / ALERT CONSOLE</span>
+            </div>
+        </div>
+    </header>
+    <main class="page-shell">
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

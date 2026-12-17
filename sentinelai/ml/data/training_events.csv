@@ -1,0 +1,31 @@
+event_id,event_type,description,severity,username_present,source_ip_private,failed_login_count,event_frequency,auth_outcome,label
+n01,authentication_success,Accepted password for alice,low,1,1,0,1,success,normal_activity
+n02,authentication_success,Successful local login for bob,low,1,1,0,1,success,normal_activity
+n03,network_connection,Normal outbound connection to approved service,low,0,1,0,1,unknown,normal_activity
+n04,authentication_success,Accepted password for carol,low,1,1,0,1,success,normal_activity
+n05,network_connection,Routine connection to internal service,low,0,1,0,1,unknown,normal_activity
+n06,authentication_success,Successful login from workstation,low,1,1,0,1,success,normal_activity
+b01,authentication_failure,Failed password repeated login attempt,medium,1,0,5,5,failure,brute_force_activity
+b02,authentication_failure,Multiple failed password attempts,medium,1,0,6,6,failure,brute_force_activity
+b03,authentication_failure,Repeated authentication failure,high,1,0,8,8,failure,brute_force_activity
+b04,authentication_failure,Failed SSH password attempts,medium,1,0,5,5,failure,brute_force_activity
+b05,authentication_failure,Many failed login attempts,high,1,0,9,9,failure,brute_force_activity
+b06,authentication_failure,Repeated invalid password submissions,medium,1,0,7,7,failure,brute_force_activity
+s01,suspicious_activity,Suspicious authentication activity,high,1,0,2,3,failure,suspicious_authentication
+s02,suspicious_activity,Unusual authentication failure for account,high,1,0,3,4,failure,suspicious_authentication
+s03,suspicious_activity,Suspicious privileged login sequence,high,1,0,2,3,failure,suspicious_authentication
+s04,suspicious_activity,Authentication activity marked suspicious,medium,1,0,2,3,failure,suspicious_authentication
+s05,suspicious_activity,Unusual user authentication behavior,high,1,0,3,4,failure,suspicious_authentication
+s06,suspicious_activity,Suspicious login from unknown source,high,1,0,2,3,failure,suspicious_authentication
+p01,network_connection,Connection attempts to port 21 port 22 port 23,high,0,0,0,5,unknown,port_scanning_indicator
+p02,network_connection,Network connection sweep across ports,high,0,0,0,8,unknown,port_scanning_indicator
+p03,network_connection,Distinct destination port probes,high,0,0,0,6,unknown,port_scanning_indicator
+p04,network_connection,Sequential port connection attempts,high,0,0,0,7,unknown,port_scanning_indicator
+p05,network_connection,Multiple ports contacted rapidly,high,0,0,0,9,unknown,port_scanning_indicator
+p06,network_connection,Port scan connection pattern,high,0,0,0,6,unknown,port_scanning_indicator
+w01,network_connection,Unusual outbound connection to external host,medium,0,0,0,3,unknown,suspicious_network_activity
+w02,network_connection,Unexpected connection from unknown network,medium,0,0,0,2,unknown,suspicious_network_activity
+w03,network_connection,Suspicious network traffic pattern,high,0,0,0,4,unknown,suspicious_network_activity
+w04,network_connection,Outbound connection outside normal service,medium,0,0,0,3,unknown,suspicious_network_activity
+w05,network_connection,Network activity with unusual destination,medium,0,0,0,2,unknown,suspicious_network_activity
+w06,network_connection,Unexpected remote connection observed,high,0,0,0,4,unknown,suspicious_network_activity

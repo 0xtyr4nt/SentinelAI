@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Sign in · SentinelAI{% endblock %}
+{% block content %}
+<section class="auth-card" aria-labelledby="login-title">
+    <p class="eyebrow">LOCAL SOC / AUTHENTICATION</p>
+    <h1 id="login-title">Sign in to SentinelAI</h1>
+    <p class="muted">Use an account provisioned by a SentinelAI administrator.</p>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}<div class="flash {{ category }}">{{ message }}</div>{% endfor %}
+    {% endwith %}
+    <form method="post" novalidate>
+        {{ form.hidden_tag() }}
+        <label for="username">{{ form.username.label }}</label>
+        {{ form.username(id="username", autocomplete="username") }}
+        <label for="password">{{ form.password.label }}</label>
+        {{ form.password(id="password", autocomplete="current-password") }}
+        {{ form.submit(class_="primary-button") }}
+    </form>
+</section>
+{% endblock %}

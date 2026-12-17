@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Alert #{{ alert.id }} · SentinelAI{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('web_alerts.alert_list') }}">← Back to alert queue</a>
+<section class="detail-heading">
+    <div>
+        <p class="eyebrow">ALERT RECORD / #{{ alert.id }}</p>
+        <h1>{{ alert.title }}</h1>
+        <p class="lede">{{ alert.description }}</p>
+    </div>
+    <span class="severity-badge severity-{{ alert.severity|lower }}">{{ alert.severity|upper }}</span>
+</section>
+
+<section class="detail-grid">
+    <div class="panel detail-panel">
+        <div class="panel-heading"><div><p class="eyebrow">DETECTION CONTEXT</p><h2>Classification</h2></div></div>
+        <dl class="metadata-grid">
+            <div><dt>Status</dt><dd><span class="status-badge">{{ alert.status|upper }}</span></dd></div>
+            <div><dt>Risk score</dt><dd class="score">{{ alert.risk_score if alert.risk_score is not none else "—" }}</dd></div>
+            <div><dt>Detection rule</dt><dd><code>{{ alert.rule_id or "—" }}</code></dd></div>
+            <div><dt>Category</dt><dd>{{ alert.detection_type or "—" }}</dd></div>
+        </dl>
+    </div>
+    <div class="panel detail-panel">
+        <div class="panel-heading"><div><p class="eyebrow">OBSERVATION</p><h2>Context</h2></div></div>
+        <dl class="metadata-grid">
+            <div><dt>Source IP</dt><dd>{{ alert.source_ip or "—" }}</dd></div>
+            <div><dt>Username</dt><dd>{{ alert.username or "—" }}</dd></div>
+            <div><dt>Detected</dt><dd>{% if alert.detected_at %}{{ alert.detected_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}—{% endif %}</dd></div>
+            <div><dt>Created</dt><dd>{% if alert.created_at %}{{ alert.created_at.strftime('%Y-%m-%d %H:%M UTC') }}{% else %}—{% endif %}</dd></div>
+        </dl>
+    </div>
+</section>
+
+<section class="panel detail-panel" aria-labelledby="events-title">
+    <div class="panel-heading"><div><p class="eyebrow">EVIDENCE LINKS</p><h2 id="events-title">Related security events</h2></div></div>
+    {% if alert.related_event_ids %}
+    <div class="event-tags">{% for event_id in alert.related_event_ids %}<span class="event-tag">Event #{{ event_id }}</span>{% endfor %}</div>
+    {% else %}<p class="muted">No related event references were recorded.</p>{% endif %}
+</section>
+{% endblock %}
